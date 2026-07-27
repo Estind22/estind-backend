@@ -118,11 +118,15 @@ const getAllProperties = asyncHandler(async (req, res) => {
 
     if (status) {
         if (status !== "All") {
-            filter.status = status;
+            if (status === "Approved") {
+                filter.status = { $in: ["Approved", null] };
+            } else {
+                filter.status = status;
+            }
         }
     } else {
         if (!isAdmin) {
-            filter.status = "Approved";
+            filter.status = { $in: ["Approved", null] };
         }
     }
 
