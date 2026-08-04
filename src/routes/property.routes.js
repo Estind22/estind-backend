@@ -6,16 +6,18 @@ import {
     getPropertyDetails,
     updateProperty,
     deleteProperty,
-    createPublicProperty
+    createPublicProperty,
+    getCustomerProperties
 } from "../controllers/property.controller.js";
 
 const router = Router();
 
 // Public routes
 router.get("/", getAllProperties);
+router.get("/my-properties", authenticateCustomer, getCustomerProperties);
 router.get("/:key", getPropertyDetails);
 
-// Customer protected route
+// Customer protected routes
 router.post("/public-register", authenticateCustomer, createPublicProperty);
 
 // Admin protected routes

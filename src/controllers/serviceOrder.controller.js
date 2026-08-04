@@ -6,6 +6,22 @@ import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import mongoose from "mongoose";
+import Razorpay from "razorpay";
+import { createTransactionRecord } from "../utils/transaction.utils.js";
+
+let razorpayInstance;
+const getRazorpayInstance = () => {
+    if (!razorpayInstance) {
+        if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+            throw new Error("Razorpay API keys are not configured in environment variables.");
+        }
+        razorpayInstance = new Razorpay({
+            key_id: process.env.RAZORPAY_KEY_ID,
+            key_secret: process.env.RAZORPAY_KEY_SECRET,
+        });
+    }
+    return razorpayInstance;
+};
 
 // Helper to generate a unique random order ID e.g., EST-SRV-4739184
 const generateUniqueOrderId = async () => {
@@ -99,6 +115,26 @@ const createServiceOrder = asyncHandler(async (req, res) => {
         paymentStatus: "Pending", // Default pending until mock verification completes
     });
 
+    // Create Razorpay Order
+    let razorpayOrder;
+    try {
+        const options = {
+            amount: Math.round(total * 100), // amount in paise
+            currency: "INR",
+            receipt: orderId,
+        };
+        razorpayOrder = await getRazorpayInstance().orders.create(options);
+        
+        // Save Razorpay Order details in local order
+        order.paymentDetails = {
+            razorpayOrderId: razorpayOrder.id,
+        };
+        await order.save();
+    } catch (error) {
+        console.error("Razorpay order creation failed:", error);
+        throw new ApiError(500, "Failed to initiate payment gateway order.");
+    }
+
     await order.populate([
         { path: "customer", select: "name phone" },
         { path: "city", select: "name slug" },
@@ -107,7 +143,14 @@ const createServiceOrder = asyncHandler(async (req, res) => {
     ]);
 
     return res.status(201).json(
-        new ApiResponse(201, order, "Service order created successfully. Awaiting payment details.")
+        new ApiResponse(201, {
+            order,
+            razorpayOrder: {
+                id: razorpayOrder.id,
+                amount: razorpayOrder.amount,
+                currency: razorpayOrder.currency,
+            }
+        }, "Service order created successfully. Awaiting payment.")
     );
 });
 
@@ -264,10 +307,71 @@ const adminUpdateOrderStatus = asyncHandler(async (req, res) => {
     );
 });
 
+// @desc    Verify Razorpay service order payment
+// @route   POST /api/v1/orders/services/verify
+// @access  Private (Customer)
+const verifyServicePayment = asyncHandler(async (req, res) => {
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature, orderId } = req.body;
+
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature || !orderId) {
+        throw new ApiError(400, "Missing payment verification parameters.");
+    }
+
+    const order = await ServiceOrder.findById(orderId);
+    if (!order) {
+        throw new ApiError(404, "Service order not found.");
+    }
+
+    // Verify signature
+    const crypto = await import("crypto");
+    const hmac = crypto.createHmac("sha256", process.env.RAZORPAY_KEY_SECRET);
+    hmac.update(`${razorpay_order_id}|${razorpay_payment_id}`);
+    const generatedSignature = hmac.digest("hex");
+
+    if (generatedSignature !== razorpay_signature) {
+        order.paymentStatus = "Failed";
+        await order.save();
+        throw new ApiError(400, "Payment verification failed. Invalid signature.");
+    }
+
+    // Payment verified
+    order.paymentStatus = "Paid";
+    order.paymentDetails = {
+        razorpayOrderId: razorpay_order_id,
+        razorpayPaymentId: razorpay_payment_id,
+        razorpaySignature: razorpay_signature,
+        paidAt: new Date(),
+    };
+
+    await order.save();
+
+    await createTransactionRecord({
+        razorpayPaymentId: razorpay_payment_id,
+        customer: order.customer,
+        type: "Service Booking",
+        amount: order.total,
+        referenceId: order._id,
+        referenceModel: "ServiceOrder",
+        paymentStatus: "Paid"
+    });
+
+    await order.populate([
+        { path: "customer", select: "name phone" },
+        { path: "city", select: "name slug" },
+        { path: "address" },
+        { path: "items.service", select: "name image details" }
+    ]);
+
+    return res.status(200).json(
+        new ApiResponse(200, order, "Payment verified successfully. Booking confirmed.")
+    );
+});
+
 export {
     createServiceOrder,
     getServiceOrderDetails,
     getCustomerServiceOrders,
     adminGetAllOrders,
-    adminUpdateOrderStatus
+    adminUpdateOrderStatus,
+    verifyServicePayment
 };

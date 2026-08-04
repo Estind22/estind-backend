@@ -18,6 +18,7 @@ import serviceRouter from './routes/service.routes.js'
 import customerRouter from './routes/customer.routes.js'
 import customerAddressRouter from './routes/customerAddress.routes.js'
 import serviceOrderRouter from './routes/serviceOrder.routes.js'
+import propertyBookingRouter from './routes/propertyBooking.routes.js'
 import localityRouter from './routes/locality.routes.js'
 import projectRouter from './routes/project.routes.js'
 import propertyRouter from './routes/property.routes.js'
@@ -25,6 +26,8 @@ import groupRouter from './routes/group.routes.js'
 import enquiryRouter from './routes/enquiry.routes.js'
 import companyDetailsRouter from './routes/companyDetails.routes.js'
 import dashboardRouter from './routes/dashboard.routes.js'
+import settingRouter from './routes/setting.routes.js'
+import transactionRouter from './routes/transaction.routes.js'
 
 // import "./jobs/keepAlive.cron.js";
 
@@ -77,6 +80,8 @@ app.use("/api/v1/services", serviceRouter)
 app.use("/api/v1/customers", customerRouter)
 app.use("/api/v1/customers/addresses", customerAddressRouter)
 app.use("/api/v1/orders/services", serviceOrderRouter)
+app.use("/api/v1/orders/properties", propertyBookingRouter)
+app.use("/api/v1/settings", settingRouter)
 app.use("/api/v1/localities", localityRouter)
 app.use("/api/v1/projects", projectRouter)
 app.use("/api/v1/properties", propertyRouter)
@@ -84,6 +89,7 @@ app.use("/api/v1/groups", groupRouter)
 app.use("/api/v1/enquiries", enquiryRouter)
 app.use("/api/v1/company-details", companyDetailsRouter)
 app.use("/api/v1/dashboard", dashboardRouter)
+app.use("/api/v1/transactions", transactionRouter)
 
 // --- Global error handler ---
 app.use((err, req, res, next) => {

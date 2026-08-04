@@ -166,6 +166,10 @@ const propertySchema = new mongoose.Schema(
             name: { type: String, default: "" },
             phone: { type: String, default: "" },
         },
+        razorpayPaymentId: {
+            type: String,
+            default: "",
+        },
     },
     { timestamps: true }
 );

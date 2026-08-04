@@ -4,6 +4,23 @@ import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
+import { Setting } from "../models/setting.model.js";
+import Razorpay from "razorpay";
+import { createTransactionRecord } from "../utils/transaction.utils.js";
+
+let razorpayInstance = null;
+const getRazorpayInstance = () => {
+    if (!razorpayInstance) {
+        if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+            throw new Error("Razorpay API keys are not configured in environment variables.");
+        }
+        razorpayInstance = new Razorpay({
+            key_id: process.env.RAZORPAY_KEY_ID,
+            key_secret: process.env.RAZORPAY_KEY_SECRET,
+        });
+    }
+    return razorpayInstance;
+};
 
 
 // @desc    Create a new Property
@@ -68,13 +85,22 @@ const getAllProperties = asyncHandler(async (req, res) => {
     const {
         city, locality, project, listingType, sectorType, propertyType,
         minPrice, maxPrice, bhk, furnishingStatus, search, bookingStatus,
-        page = 1, limit = 10, active, status
+        page = 1, limit = 10, active, status, sort
     } = req.query;
 
     const filter = {};
     const pageNum = parseInt(page, 10) || 1;
     const limitNum = parseInt(limit, 10) || 10;
     const skipNum = (pageNum - 1) * limitNum;
+
+    // Sorting options (default: latest updated at top)
+    let sortObj = { updatedAt: -1 };
+    if (sort) {
+        if (sort === "updatedAt_asc") sortObj = { updatedAt: 1 };
+        else if (sort === "updatedAt_desc") sortObj = { updatedAt: -1 };
+        else if (sort === "createdAt_asc") sortObj = { createdAt: 1 };
+        else if (sort === "createdAt_desc") sortObj = { createdAt: -1 };
+    }
 
     // String matches
     if (listingType) filter.listingType = listingType;
@@ -179,7 +205,7 @@ const getAllProperties = asyncHandler(async (req, res) => {
             { path: "project", select: "name developer" },
             { path: "keyman", select: "name uniqueId phoneNo email" }
         ])
-        .sort({ createdAt: -1 })
+        .sort(sortObj)
         .skip(skipNum)
         .limit(limitNum);
 
@@ -297,7 +323,8 @@ const createPublicProperty = asyncHandler(async (req, res) => {
     const {
         title, city, locality, project, listingType, sectorType, propertyType,
         price, tokenAmount, deposit, bhk, bathrooms, floor, furnishingStatus,
-        areaValue, areaUnit, facing, parking, description, amenities, images
+        areaValue, areaUnit, facing, parking, description, amenities, images,
+        razorpay_payment_id
     } = req.body;
 
     if (!title || !city || !locality || !listingType || !sectorType || !propertyType || !price || !areaValue) {
@@ -306,6 +333,35 @@ const createPublicProperty = asyncHandler(async (req, res) => {
 
     if (!req.customer) {
         throw new ApiError(401, "Customer authentication required");
+    }
+
+    // Check if there is an active listing charge
+    const chargeSetting = await Setting.findOne({ key: "property_posting_charge" });
+    const chargeAmount = chargeSetting ? Number(chargeSetting.value) : 0;
+
+    if (chargeAmount > 0) {
+        if (!razorpay_payment_id) {
+            throw new ApiError(400, `Payment of ₹${chargeAmount} is required to register a property.`);
+        }
+
+        // Verify transaction directly with Razorpay
+        let payment;
+        try {
+            payment = await getRazorpayInstance().payments.fetch(razorpay_payment_id);
+        } catch (error) {
+            console.error("Failed to fetch Razorpay payment:", error);
+            throw new ApiError(400, "Invalid Razorpay Payment ID or transaction verification failed.");
+        }
+
+        if (!payment || (payment.status !== "captured" && payment.status !== "authorized")) {
+            throw new ApiError(400, "Payment verification failed. Please complete the transaction.");
+        }
+
+        // Double check payment amount
+        const expectedPaise = Math.round(chargeAmount * 100);
+        if (Math.abs(payment.amount - expectedPaise) > 100) {
+            throw new ApiError(400, `Payment amount mismatch. Expected: ₹${chargeAmount}`);
+        }
     }
 
     // Auto-generate slug from title
@@ -342,8 +398,21 @@ const createPublicProperty = asyncHandler(async (req, res) => {
         },
         description: description || "",
         amenities: amenities || [],
-        images: images || []
+        images: images || [],
+        razorpayPaymentId: razorpay_payment_id || ""
     });
+
+    if (chargeAmount > 0 && razorpay_payment_id) {
+        await createTransactionRecord({
+            razorpayPaymentId: razorpay_payment_id,
+            customer: req.customer._id,
+            type: "Property Posting Fee",
+            amount: chargeAmount,
+            referenceId: property._id,
+            referenceModel: "Property",
+            paymentStatus: "Paid"
+        });
+    }
 
     await property.populate([
         { path: "city", select: "name slug" },
@@ -356,11 +425,33 @@ const createPublicProperty = asyncHandler(async (req, res) => {
     );
 });
 
+// @desc    Get customer's registered properties
+// @route   GET /api/v1/properties/my-properties
+// @access  Private (Customer)
+const getCustomerProperties = asyncHandler(async (req, res) => {
+    if (!req.customer) {
+        throw new ApiError(401, "Customer authentication required");
+    }
+
+    const properties = await Property.find({
+        "ownerDetails.phone": req.customer.phone,
+        postedBy: "User"
+    }).populate([
+        { path: "city", select: "name slug" },
+        { path: "locality", select: "name slug" }
+    ]).sort({ createdAt: -1 });
+
+    return res.status(200).json(
+        new ApiResponse(200, properties, "Customer properties fetched successfully")
+    );
+});
+
 export {
     createProperty,
     getAllProperties,
     getPropertyDetails,
     updateProperty,
     deleteProperty,
-    createPublicProperty
+    createPublicProperty,
+    getCustomerProperties
 };

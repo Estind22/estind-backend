@@ -6,13 +6,15 @@ import {
     getServiceOrderDetails,
     getCustomerServiceOrders,
     adminGetAllOrders,
-    adminUpdateOrderStatus
+    adminUpdateOrderStatus,
+    verifyServicePayment
 } from "../controllers/serviceOrder.controller.js";
 
 const router = Router();
 
 // Customer facing order booking endpoints
 router.post("/", authenticateCustomer, createServiceOrder);
+router.post("/verify", authenticateCustomer, verifyServicePayment);
 router.get("/my-bookings", authenticateCustomer, getCustomerServiceOrders);
 router.get("/details/:id", authenticateCustomer, getServiceOrderDetails);
 
