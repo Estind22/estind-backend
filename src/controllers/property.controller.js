@@ -225,22 +225,45 @@ const getAllProperties = asyncHandler(async (req, res) => {
 // @access  Public
 const getPropertyDetails = asyncHandler(async (req, res) => {
     const { key } = req.params;
-    let querySlug = key;
 
-    if (key && key.includes("-for-")) {
-        querySlug = key.split("-for-")[0];
+    if (mongoose.Types.ObjectId.isValid(key)) {
+        const property = await Property.findById(key).populate([
+            { path: "city", select: "name slug" },
+            { path: "locality", select: "name slug" },
+            { path: "project", select: "name developer constructionStatus description amenities" },
+            { path: "keyman", select: "name uniqueId phoneNo email" }
+        ]);
+
+        if (!property) {
+            throw new ApiError(404, "Property details not found");
+        }
+
+        return res.status(200).json(
+            new ApiResponse(200, property, "Property details fetched successfully")
+        );
     }
 
-    const query = mongoose.Types.ObjectId.isValid(key)
-        ? { _id: key }
-        : { slug: querySlug };
-
-    const property = await Property.findOne(query).populate([
+    // Try exact slug match first
+    let querySlug = key;
+    let property = await Property.findOne({ slug: querySlug }).populate([
         { path: "city", select: "name slug" },
         { path: "locality", select: "name slug" },
         { path: "project", select: "name developer constructionStatus description amenities" },
         { path: "keyman", select: "name uniqueId phoneNo email" }
     ]);
+
+    // If exact match fails, trim appended SEO patterns (-for-{type}-in-{locality}-in-{city}) from the end
+    if (!property && key.includes("-for-")) {
+        const lastForIndex = key.lastIndexOf("-for-");
+        querySlug = key.substring(0, lastForIndex);
+
+        property = await Property.findOne({ slug: querySlug }).populate([
+            { path: "city", select: "name slug" },
+            { path: "locality", select: "name slug" },
+            { path: "project", select: "name developer constructionStatus description amenities" },
+            { path: "keyman", select: "name uniqueId phoneNo email" }
+        ]);
+    }
 
     if (!property) {
         throw new ApiError(404, "Property details not found");
