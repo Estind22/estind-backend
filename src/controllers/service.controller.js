@@ -153,8 +153,8 @@ const getServices = asyncHandler(async (req, res) => {
     const mappedServices = services.map((service) => {
         const serviceObj = service.toObject();
         if (city && mongoose.Types.ObjectId.isValid(city)) {
-            const cityPriceObj = serviceObj.cityPricing.find(
-                (cp) => (cp.city?._id || cp.city).toString() === city.toString()
+            const cityPriceObj = (serviceObj.cityPricing || []).find(
+                (cp) => (cp.city?._id || cp.city)?.toString() === city.toString()
             );
             serviceObj.resolvedPrice = cityPriceObj ? cityPriceObj.price : serviceObj.basePrice;
         } else {

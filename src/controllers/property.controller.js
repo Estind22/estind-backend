@@ -469,10 +469,108 @@ const getCustomerProperties = asyncHandler(async (req, res) => {
     );
 });
 
+// @desc    Get related properties (with city & global fallbacks to always return up to limit)
+// @route   GET /api/v1/properties/related/:id
+// @access  Public
+const getRelatedProperties = asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const limitNum = Math.min(Math.max(parseInt(req.query.limit, 10) || 5, 1), 12);
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+        throw new ApiError(400, "Invalid Property ID");
+    }
+
+    const target = await Property.findById(id).select("city locality listingType propertyType bhk").lean();
+    if (!target) {
+        throw new ApiError(404, "Property not found");
+    }
+
+    const populateFields = [
+        { path: "city", select: "name slug" },
+        { path: "locality", select: "name slug" },
+        { path: "project", select: "name developer" }
+    ];
+
+    const collected = [];
+    const excludedIds = [new mongoose.Types.ObjectId(id)];
+
+    const appendUnique = (docs) => {
+        for (const doc of docs) {
+            if (collected.length >= limitNum) break;
+            collected.push(doc);
+            excludedIds.push(doc._id);
+        }
+    };
+
+    // Tier 1: Same city + listingType + matching locality / propertyType / bhk
+    const orConditions = [];
+    if (target.locality) orConditions.push({ locality: target.locality });
+    if (target.propertyType) orConditions.push({ propertyType: target.propertyType });
+    if (target.bhk) orConditions.push({ bhk: target.bhk });
+
+    if (target.city && orConditions.length > 0) {
+        const tier1 = await Property.find({
+            _id: { $nin: excludedIds },
+            active: true,
+            city: target.city,
+            listingType: target.listingType,
+            $or: orConditions
+        })
+            .populate(populateFields)
+            .sort({ updatedAt: -1 })
+            .limit(limitNum);
+        appendUnique(tier1);
+    }
+
+    // Tier 2: Same city + same listingType
+    if (collected.length < limitNum && target.city) {
+        const tier2 = await Property.find({
+            _id: { $nin: excludedIds },
+            active: true,
+            city: target.city,
+            listingType: target.listingType
+        })
+            .populate(populateFields)
+            .sort({ updatedAt: -1 })
+            .limit(limitNum - collected.length);
+        appendUnique(tier2);
+    }
+
+    // Tier 3: Same city (any listingType)
+    if (collected.length < limitNum && target.city) {
+        const tier3 = await Property.find({
+            _id: { $nin: excludedIds },
+            active: true,
+            city: target.city
+        })
+            .populate(populateFields)
+            .sort({ updatedAt: -1 })
+            .limit(limitNum - collected.length);
+        appendUnique(tier3);
+    }
+
+    // Tier 4: Global active properties fallback so data is always returned when available
+    if (collected.length < limitNum) {
+        const tier4 = await Property.find({
+            _id: { $nin: excludedIds },
+            active: true
+        })
+            .populate(populateFields)
+            .sort({ updatedAt: -1 })
+            .limit(limitNum - collected.length);
+        appendUnique(tier4);
+    }
+
+    return res.status(200).json(
+        new ApiResponse(200, collected, "Related properties fetched successfully")
+    );
+});
+
 export {
     createProperty,
     getAllProperties,
     getPropertyDetails,
+    getRelatedProperties,
     updateProperty,
     deleteProperty,
     createPublicProperty,

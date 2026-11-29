@@ -4,6 +4,7 @@ import {
     createProperty,
     getAllProperties,
     getPropertyDetails,
+    getRelatedProperties,
     updateProperty,
     deleteProperty,
     createPublicProperty,
@@ -15,6 +16,7 @@ const router = Router();
 // Public routes
 router.get("/", getAllProperties);
 router.get("/my-properties", authenticateCustomer, getCustomerProperties);
+router.get("/related/:id", getRelatedProperties);
 router.get("/:key", getPropertyDetails);
 
 // Customer protected routes
