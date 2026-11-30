@@ -41,6 +41,24 @@ const projectSchema = new mongoose.Schema(
             type: [String],
             default: [],
         },
+        configurations: {
+            type: [
+                {
+                    bhk: { type: Number, required: true },
+                    sizes: [
+                        {
+                            areaValue: { type: Number, required: true },
+                            areaUnit: {
+                                type: String,
+                                enum: ["Sq-Ft", "Sq-Yd", "Sq-Mt", "Gaj", "Acre"],
+                                default: "Sq-Ft",
+                            },
+                        },
+                    ],
+                },
+            ],
+            default: [],
+        },
         images: {
             type: [String],
             default: [],

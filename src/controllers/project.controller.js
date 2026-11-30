@@ -8,7 +8,7 @@ import mongoose from "mongoose";
 // @route   POST /api/v1/projects
 // @access  Private (Admin)
 const createProject = asyncHandler(async (req, res) => {
-    const { name, slug, developer, locality, city, constructionStatus, amenities, images, description, active } = req.body;
+    const { name, slug, developer, locality, city, constructionStatus, amenities, configurations, images, description, active } = req.body;
 
     if (!name || !slug || !locality || !city) {
         throw new ApiError(400, "Name, slug, city and locality are required fields");
@@ -22,6 +22,7 @@ const createProject = asyncHandler(async (req, res) => {
         city,
         constructionStatus,
         amenities,
+        configurations: Array.isArray(configurations) ? configurations : [],
         images,
         description,
         active: active !== undefined ? active : true
