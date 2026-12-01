@@ -25,11 +25,12 @@ import projectRouter from './routes/project.routes.js'
 import propertyRouter from './routes/property.routes.js'
 import groupRouter from './routes/group.routes.js'
 import enquiryRouter from './routes/enquiry.routes.js'
+import legalEnquiryRouter from './routes/legalEnquiry.routes.js'
 import companyDetailsRouter from './routes/companyDetails.routes.js'
 import dashboardRouter from './routes/dashboard.routes.js'
 import settingRouter from './routes/setting.routes.js'
 import transactionRouter from './routes/transaction.routes.js'
-
+import sitemapRouter from './routes/sitemap.routes.js'
 
 
 // import "./jobs/keepAlive.cron.js";
@@ -90,9 +91,11 @@ app.use("/api/v1/projects", projectRouter)
 app.use("/api/v1/properties", propertyRouter)
 app.use("/api/v1/groups", groupRouter)
 app.use("/api/v1/enquiries", enquiryRouter)
+app.use("/api/v1/legal-enquiries", legalEnquiryRouter)
 app.use("/api/v1/company-details", companyDetailsRouter)
 app.use("/api/v1/dashboard", dashboardRouter)
 app.use("/api/v1/transactions", transactionRouter)
+app.use("/api/v1/sitemap", sitemapRouter)
 
 // --- Global error handler ---
 app.use((err, req, res, next) => {

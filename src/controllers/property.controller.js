@@ -220,6 +220,31 @@ const getAllProperties = asyncHandler(async (req, res) => {
     );
 });
 
+const PROPERTY_DETAIL_POPULATE = [
+    { path: "city", select: "name slug" },
+    { path: "locality", select: "name slug" },
+    { path: "project", select: "name slug developer constructionStatus description amenities" },
+    { path: "keyman", select: "name uniqueId phoneNo email" }
+];
+
+function sanitizePropertyBaseSlug(title = "") {
+    let cleaned = String(title || "")
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9\s-]/g, "")
+        .replace(/\s+/g, "-")
+        .replace(/-+/g, "-")
+        .replace(/^-|-$/g, "");
+
+    // Strip redundant trailing "-for-sale..." / "-for-rent..." suffix if admin/user typed it in title
+    const strippedFor = cleaned.replace(/-for-(?:sale|rent)(?:-in-.*)?$/, "");
+    if (strippedFor.length >= 4) {
+        cleaned = strippedFor;
+    }
+
+    return cleaned.replace(/-+/g, "-").replace(/^-|-$/g, "") || "property";
+}
+
 // @desc    Get Property details by ID or Slug
 // @route   GET /api/v1/properties/:key
 // @access  Public
@@ -227,12 +252,7 @@ const getPropertyDetails = asyncHandler(async (req, res) => {
     const { key } = req.params;
 
     if (mongoose.Types.ObjectId.isValid(key)) {
-        const property = await Property.findById(key).populate([
-            { path: "city", select: "name slug" },
-            { path: "locality", select: "name slug" },
-            { path: "project", select: "name developer constructionStatus description amenities" },
-            { path: "keyman", select: "name uniqueId phoneNo email" }
-        ]);
+        const property = await Property.findById(key).populate(PROPERTY_DETAIL_POPULATE);
 
         if (!property) {
             throw new ApiError(404, "Property details not found");
@@ -245,24 +265,14 @@ const getPropertyDetails = asyncHandler(async (req, res) => {
 
     // Try exact slug match first
     let querySlug = key;
-    let property = await Property.findOne({ slug: querySlug }).populate([
-        { path: "city", select: "name slug" },
-        { path: "locality", select: "name slug" },
-        { path: "project", select: "name developer constructionStatus description amenities" },
-        { path: "keyman", select: "name uniqueId phoneNo email" }
-    ]);
+    let property = await Property.findOne({ slug: querySlug }).populate(PROPERTY_DETAIL_POPULATE);
 
     // If exact match fails, trim appended SEO patterns (-for-{type}-in-{locality}-in-{city}) from the end
     if (!property && key.includes("-for-")) {
         const lastForIndex = key.lastIndexOf("-for-");
         querySlug = key.substring(0, lastForIndex);
 
-        property = await Property.findOne({ slug: querySlug }).populate([
-            { path: "city", select: "name slug" },
-            { path: "locality", select: "name slug" },
-            { path: "project", select: "name developer constructionStatus description amenities" },
-            { path: "keyman", select: "name uniqueId phoneNo email" }
-        ]);
+        property = await Property.findOne({ slug: querySlug }).populate(PROPERTY_DETAIL_POPULATE);
     }
 
     if (!property) {
@@ -387,8 +397,8 @@ const createPublicProperty = asyncHandler(async (req, res) => {
         }
     }
 
-    // Auto-generate slug from title
-    const baseSlug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    // Auto-generate clean base slug from title
+    const baseSlug = sanitizePropertyBaseSlug(title);
 
     const property = await Property.create({
         title,

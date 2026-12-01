@@ -14,6 +14,8 @@ const getSettingByKey = asyncHandler(async (req, res) => {
     if (!setting) {
         if (key === "property_posting_charge") {
             setting = await Setting.create({ key, value: 0 });
+        } else if (key === "legal_support_enabled") {
+            setting = await Setting.create({ key, value: true });
         } else {
             throw new ApiError(404, "Setting not found");
         }
@@ -32,6 +34,10 @@ const updateSetting = asyncHandler(async (req, res) => {
 
     if (!key) {
         throw new ApiError(400, "Setting key is required");
+    }
+
+    if (value === undefined) {
+        throw new ApiError(400, "Setting value is required");
     }
 
     let setting = await Setting.findOne({ key });

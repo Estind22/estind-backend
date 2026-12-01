@@ -53,6 +53,8 @@ const projectSchema = new mongoose.Schema(
                                 enum: ["Sq-Ft", "Sq-Yd", "Sq-Mt", "Gaj", "Acre"],
                                 default: "Sq-Ft",
                             },
+                            price: { type: Number, default: 0, min: 0 },
+                            tokenAmount: { type: Number, default: 0, min: 0 },
                         },
                     ],
                 },
