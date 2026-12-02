@@ -29,7 +29,7 @@ const getRazorpayInstance = () => {
 const createProperty = asyncHandler(async (req, res) => {
     const {
         title, slug, city, locality, project, keyman, listingType, sectorType, propertyType,
-        price, tokenAmount, deposit, bhk, bathrooms, floor, furnishingStatus,
+        price, tokenAmount, deposit, bhk, bathrooms, balconies, floor, furnishingStatus,
         areaValue, areaUnit, facing, parking, bookingStatus, active, description,
         amenities, images
     } = req.body;
@@ -52,8 +52,9 @@ const createProperty = asyncHandler(async (req, res) => {
         tokenAmount: tokenAmount || 0,
         deposit: deposit || "",
         bhk: bhk || null,
-        bathrooms: bathrooms || null,
-        floor: floor || null,
+        bathrooms: bathrooms ?? null,
+        balconies: balconies ?? null,
+        floor: floor ?? null,
         furnishingStatus: furnishingStatus || "",
         areaValue,
         areaUnit,
@@ -355,7 +356,7 @@ const deleteProperty = asyncHandler(async (req, res) => {
 const createPublicProperty = asyncHandler(async (req, res) => {
     const {
         title, city, locality, project, listingType, sectorType, propertyType,
-        price, tokenAmount, deposit, bhk, bathrooms, floor, furnishingStatus,
+        price, tokenAmount, deposit, bhk, bathrooms, balconies, floor, furnishingStatus,
         areaValue, areaUnit, facing, parking, description, amenities, images,
         razorpay_payment_id
     } = req.body;
@@ -414,8 +415,9 @@ const createPublicProperty = asyncHandler(async (req, res) => {
         tokenAmount: tokenAmount || 0,
         deposit: deposit || "",
         bhk: bhk || null,
-        bathrooms: bathrooms || null,
-        floor: floor || null,
+        bathrooms: bathrooms ?? null,
+        balconies: balconies ?? null,
+        floor: floor ?? null,
         furnishingStatus: furnishingStatus || "",
         areaValue,
         areaUnit,

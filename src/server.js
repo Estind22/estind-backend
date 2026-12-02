@@ -8,7 +8,7 @@ import { Server } from "socket.io";
 import { initSocket } from "./socket.js";
 import { setIO } from "./utils/socketEmitter.js";
 
-const PORT = process.env.PORT || 8000;
+const PORT = process.env.PORT || 8001;
 
 const server = http.createServer(app);
 

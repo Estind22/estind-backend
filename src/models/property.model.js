@@ -99,6 +99,11 @@ const propertySchema = new mongoose.Schema(
             default: null,
             min: [0, "Bathrooms count cannot be less than 0"]
         },
+        balconies: {
+            type: Number,
+            default: null,
+            min: [0, "Balconies count cannot be less than 0"]
+        },
         floor: {
             type: Number,
             default: null,
