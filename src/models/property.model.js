@@ -33,6 +33,16 @@ const propertySchema = new mongoose.Schema(
             default: null,
             index: true,
         },
+        requestedProject: {
+            name: { type: String, default: "", trim: true },
+            developer: { type: String, default: "", trim: true },
+            constructionStatus: {
+                type: String,
+                enum: ["Ready to Move", "Under Construction", ""],
+                default: "",
+            },
+            description: { type: String, default: "", trim: true },
+        },
         keyman: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",

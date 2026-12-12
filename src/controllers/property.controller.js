@@ -1,4 +1,5 @@
 import { Property } from "../models/property.model.js";
+import { Project } from "../models/project.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
@@ -316,12 +317,73 @@ const updateProperty = asyncHandler(async (req, res) => {
         }
     });
 
+    // Auto-create requested Project when Admin approves a user-submitted property that has requestedProject details
+    if (
+        property.status === "Approved" &&
+        !property.project &&
+        property.requestedProject?.name &&
+        property.requestedProject.name.trim()
+    ) {
+        const reqProj = property.requestedProject;
+        const projBaseSlug =
+            reqProj.name
+                .toLowerCase()
+                .trim()
+                .replace(/[^a-z0-9\s-]/g, "")
+                .replace(/\s+/g, "-")
+                .replace(/-+/g, "-")
+                .replace(/^-|-$/g, "") || "project";
+
+        const initialConfigs =
+            property.bhk && property.areaValue
+                ? [
+                      {
+                          bhk: Number(property.bhk),
+                          sizes: [
+                              {
+                                  areaValue: Number(property.areaValue),
+                                  areaUnit: property.areaUnit || "Sq-Ft",
+                                  price: Number(property.price) || 0,
+                                  tokenAmount: Number(property.tokenAmount) || 0,
+                                  bathrooms: property.bathrooms ?? null,
+                                  balconies: property.balconies ?? null,
+                                  floor: property.floor ?? null,
+                                  furnishingStatus: property.furnishingStatus || "",
+                                  facing: property.facing || "",
+                                  parking: Number(property.parking) || 0,
+                              },
+                          ],
+                      },
+                  ]
+                : [];
+
+        const createdProject = await Project.create({
+            name: reqProj.name.trim(),
+            slug: projBaseSlug,
+            developer: (reqProj.developer || "").trim(),
+            city: property.city,
+            locality: property.locality,
+            constructionStatus: reqProj.constructionStatus || "Ready to Move",
+            description: (reqProj.description || "").trim(),
+            configurations: initialConfigs,
+            active: true,
+        });
+
+        property.project = createdProject._id;
+        property.requestedProject = {
+            name: "",
+            developer: "",
+            constructionStatus: "",
+            description: "",
+        };
+    }
+
     await property.save();
 
     await property.populate([
         { path: "city", select: "name slug" },
         { path: "locality", select: "name slug" },
-        { path: "project", select: "name developer" },
+        { path: "project", select: "name slug developer" },
         { path: "keyman", select: "name uniqueId phoneNo email" }
     ]);
 
@@ -355,7 +417,7 @@ const deleteProperty = asyncHandler(async (req, res) => {
 // @access  Private (Customer)
 const createPublicProperty = asyncHandler(async (req, res) => {
     const {
-        title, city, locality, project, listingType, sectorType, propertyType,
+        title, city, locality, project, requestedProject, listingType, sectorType, propertyType,
         price, tokenAmount, deposit, bhk, bathrooms, balconies, floor, furnishingStatus,
         areaValue, areaUnit, facing, parking, description, amenities, images,
         razorpay_payment_id
@@ -401,12 +463,26 @@ const createPublicProperty = asyncHandler(async (req, res) => {
     // Auto-generate clean base slug from title
     const baseSlug = sanitizePropertyBaseSlug(title);
 
+    const normalizedRequestedProject =
+        !project && requestedProject?.name && String(requestedProject.name).trim()
+            ? {
+                  name: String(requestedProject.name).trim(),
+                  developer: String(requestedProject.developer || "").trim(),
+                  constructionStatus:
+                      requestedProject.constructionStatus === "Under Construction"
+                          ? "Under Construction"
+                          : "Ready to Move",
+                  description: String(requestedProject.description || "").trim(),
+              }
+            : { name: "", developer: "", constructionStatus: "", description: "" };
+
     const property = await Property.create({
         title,
         slug: baseSlug,
         city,
         locality,
         project: project ? project : null,
+        requestedProject: normalizedRequestedProject,
         keyman: null,
         listingType,
         sectorType,
