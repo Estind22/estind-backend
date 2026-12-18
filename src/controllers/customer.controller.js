@@ -3,6 +3,16 @@ import { Customer } from "../models/customer.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import { to10Digit } from "../utils/normalizePhone.js";
+import { generateOtpCode, sendSmsMantraOtp } from "../services/otp.service.js";
+
+const OTP_RESEND_COOLDOWN_MS = 30 * 1000; // 30 seconds
+const MAX_OTP_ATTEMPTS = 5;
+
+const isTestPhoneMatch = (normalizedPhone) => {
+    const testPhone = to10Digit(process.env.TEST_OTP_PHONE);
+    return Boolean(testPhone && normalizedPhone && normalizedPhone === testPhone);
+};
 
 // Cookie options for reliable customer sessions
 const cookieOptions = {
@@ -21,26 +31,70 @@ const requestOtp = asyncHandler(async (req, res) => {
         throw new ApiError(400, "Phone number is required");
     }
 
-    let customer = await Customer.findOne({ phone: phone.trim() });
+    const normalizedPhone = to10Digit(phone);
+    if (!normalizedPhone || normalizedPhone.length !== 10) {
+        throw new ApiError(400, "Please enter a valid 10-digit phone number");
+    }
+
+    let customer = await Customer.findOne({ phone: normalizedPhone });
 
     if (!customer) {
         // If not found, a name is required to complete automatic registration
-        if (!name) {
+        if (!name || !name.trim()) {
             throw new ApiError(400, "New customer name is required for registration");
         }
         customer = await Customer.create({
             name: name.trim(),
-            phone: phone.trim(),
+            phone: normalizedPhone,
         });
     }
 
-    // Set mock OTP as "000000" valid for 10 minutes
-    customer.otp = "000000";
-    customer.otpExpiry = new Date(Date.now() + 10 * 60 * 1000); // 10 mins
+    if (!customer.active) {
+        throw new ApiError(403, "This customer account is deactivated");
+    }
+
+    const expiryMinutes = Number(process.env.OTP_EXPIRY_MINUTES) || 5;
+    const isTestAccount = isTestPhoneMatch(normalizedPhone);
+
+    // Enforce resend cooldown for real numbers
+    if (!isTestAccount && customer.otpLastSentAt) {
+        const elapsedMs = Date.now() - new Date(customer.otpLastSentAt).getTime();
+        if (elapsedMs < OTP_RESEND_COOLDOWN_MS) {
+            const waitSecs = Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsedMs) / 1000);
+            throw new ApiError(429, `Please wait ${waitSecs}s before requesting a new OTP`);
+        }
+    }
+
+    // Use static test OTP for Play Store / App Store review number; otherwise generate random 6-digit OTP
+    const otp = isTestAccount
+        ? (process.env.TEST_OTP_CODE || "950268")
+        : generateOtpCode();
+
+    customer.otp = otp;
+    customer.otpExpiry = new Date(Date.now() + expiryMinutes * 60 * 1000);
+    customer.otpLastSentAt = new Date();
+    customer.otpAttempts = 0;
     await customer.save();
 
+    // Skip external SMS dispatch for the Play Store / App Store test phone number
+    if (!isTestAccount) {
+        try {
+            await sendSmsMantraOtp({
+                phone: normalizedPhone,
+                otp,
+                expiryMinutes,
+            });
+        } catch (err) {
+            customer.otp = null;
+            customer.otpExpiry = null;
+            customer.otpLastSentAt = null;
+            await customer.save();
+            throw err;
+        }
+    }
+
     return res.status(200).json(
-        new ApiResponse(200, { phone: customer.phone }, "OTP code '000000' sent successfully")
+        new ApiResponse(200, { phone: customer.phone }, "OTP sent successfully")
     );
 });
 
@@ -54,7 +108,12 @@ const verifyOtp = asyncHandler(async (req, res) => {
         throw new ApiError(400, "Phone number and OTP code are required");
     }
 
-    const customer = await Customer.findOne({ phone: phone.trim() });
+    const normalizedPhone = to10Digit(phone);
+    if (!normalizedPhone || normalizedPhone.length !== 10) {
+        throw new ApiError(400, "Please enter a valid 10-digit phone number");
+    }
+
+    const customer = await Customer.findOne({ phone: normalizedPhone });
     if (!customer) {
         throw new ApiError(404, "Customer not found with this phone number");
     }
@@ -63,18 +122,39 @@ const verifyOtp = asyncHandler(async (req, res) => {
         throw new ApiError(403, "This customer account is deactivated");
     }
 
-    // Validate OTP and Expiry
-    if (customer.otp !== otp) {
-        throw new ApiError(400, "Invalid OTP code");
-    }
+    const trimmedOtp = String(otp).trim();
+    const isTestAccount =
+        isTestPhoneMatch(normalizedPhone) &&
+        trimmedOtp === (process.env.TEST_OTP_CODE || "950268");
 
-    if (new Date() > customer.otpExpiry) {
-        throw new ApiError(400, "OTP code has expired. Please request a new one.");
+    if (!isTestAccount) {
+        if (!customer.otp || !customer.otpExpiry) {
+            throw new ApiError(400, "No active OTP found. Please request a new OTP.");
+        }
+
+        if (customer.otpAttempts >= MAX_OTP_ATTEMPTS) {
+            throw new ApiError(429, "Too many invalid attempts. Please request a new OTP.");
+        }
+
+        if (new Date() > customer.otpExpiry) {
+            customer.otp = null;
+            customer.otpExpiry = null;
+            await customer.save();
+            throw new ApiError(400, "OTP code has expired. Please request a new one.");
+        }
+
+        if (customer.otp !== trimmedOtp) {
+            customer.otpAttempts = (customer.otpAttempts || 0) + 1;
+            await customer.save();
+            throw new ApiError(400, "Invalid OTP code");
+        }
     }
 
     // Clear OTP details upon verification
     customer.otp = null;
     customer.otpExpiry = null;
+    customer.otpLastSentAt = null;
+    customer.otpAttempts = 0;
     await customer.save();
 
     // Generate JWT customer token

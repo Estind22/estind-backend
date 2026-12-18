@@ -32,6 +32,14 @@ const customerSchema = new mongoose.Schema(
             type: Date,
             default: null,
         },
+        otpLastSentAt: {
+            type: Date,
+            default: null,
+        },
+        otpAttempts: {
+            type: Number,
+            default: 0,
+        },
     },
     { timestamps: true }
 );
