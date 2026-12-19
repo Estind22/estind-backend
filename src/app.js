@@ -31,6 +31,7 @@ import dashboardRouter from './routes/dashboard.routes.js'
 import settingRouter from './routes/setting.routes.js'
 import transactionRouter from './routes/transaction.routes.js'
 import sitemapRouter from './routes/sitemap.routes.js'
+import bannerRouter from './routes/banner.routes.js'
 
 // import "./jobs/keepAlive.cron.js";
 
@@ -95,6 +96,7 @@ app.use("/api/v1/company-details", companyDetailsRouter)
 app.use("/api/v1/dashboard", dashboardRouter)
 app.use("/api/v1/transactions", transactionRouter)
 app.use("/api/v1/sitemap", sitemapRouter)
+app.use("/api/v1/banners", bannerRouter)
 
 // --- Global error handler ---
 app.use((err, req, res, next) => {

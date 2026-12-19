@@ -75,6 +75,11 @@ const projectSchema = new mongoose.Schema(
             type: [String],
             default: [],
         },
+        brochure: {
+            type: String,
+            default: "",
+            trim: true,
+        },
         description: {
             type: String,
             default: "",

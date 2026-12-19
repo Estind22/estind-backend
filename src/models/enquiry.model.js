@@ -13,7 +13,13 @@ const enquirySchema = new Schema(
         property: {
             type: Schema.Types.ObjectId,
             ref: "Property",
-            required: [true, "Property reference is required"],
+            default: null,
+            index: true,
+        },
+        project: {
+            type: Schema.Types.ObjectId,
+            ref: "Project",
+            default: null,
             index: true,
         },
         keyman: {

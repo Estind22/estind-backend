@@ -1,5 +1,6 @@
 import { Enquiry } from "../models/enquiry.model.js";
 import { Property } from "../models/property.model.js";
+import { Project } from "../models/project.model.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
@@ -9,26 +10,44 @@ import mongoose from "mongoose";
 // @route   POST /api/v1/enquiries
 // @access  Private (Customer Auth)
 export const createEnquiry = asyncHandler(async (req, res) => {
-    const { propertyId, urgency, enquiryType, notes } = req.body;
+    const { propertyId, projectId, urgency, enquiryType, notes } = req.body;
 
-    if (!propertyId || !urgency) {
-        throw new ApiError(400, "Property context and urgency choice are required");
+    if ((!propertyId && !projectId) || !urgency) {
+        throw new ApiError(400, "Property or project context and urgency choice are required");
     }
 
-    if (!mongoose.Types.ObjectId.isValid(propertyId)) {
-        throw new ApiError(400, "Invalid Property ID");
-    }
+    let property = null;
+    let project = null;
+    let city = null;
+    let keyman = null;
 
-    const property = await Property.findById(propertyId);
-    if (!property) {
-        throw new ApiError(404, "Property listing not found");
+    if (propertyId) {
+        if (!mongoose.Types.ObjectId.isValid(propertyId)) {
+            throw new ApiError(400, "Invalid Property ID");
+        }
+        property = await Property.findById(propertyId);
+        if (!property) {
+            throw new ApiError(404, "Property listing not found");
+        }
+        city = property.city;
+        keyman = property.keyman || null;
+    } else if (projectId) {
+        if (!mongoose.Types.ObjectId.isValid(projectId)) {
+            throw new ApiError(400, "Invalid Project ID");
+        }
+        project = await Project.findById(projectId);
+        if (!project) {
+            throw new ApiError(404, "Project not found");
+        }
+        city = project.city;
     }
 
     const enquiry = await Enquiry.create({
         customer: req.customer._id,
-        property: propertyId,
-        keyman: property.keyman || null,
-        city: property.city,
+        property: propertyId || null,
+        project: projectId || null,
+        keyman,
+        city,
         urgency,
         enquiryType: enquiryType || "Enquiry",
         notes: notes || ""
@@ -36,6 +55,7 @@ export const createEnquiry = asyncHandler(async (req, res) => {
 
     await enquiry.populate([
         { path: "property", select: "title price listingType sectorType propertyType images" },
+        { path: "project", select: "name developer slug images constructionStatus" },
         { path: "city", select: "name" },
         { path: "keyman", select: "name phoneNo email" }
     ]);
@@ -53,6 +73,7 @@ export const getCustomerEnquiries = asyncHandler(async (req, res) => {
         .sort({ createdAt: -1 })
         .populate([
             { path: "property", select: "title price listingType sectorType propertyType images" },
+            { path: "project", select: "name developer slug images constructionStatus" },
             { path: "city", select: "name" },
             { path: "keyman", select: "name phoneNo email" }
         ]);
@@ -90,6 +111,11 @@ export const getAllEnquiries = asyncHandler(async (req, res) => {
             select: "title price listingType propertyType locality",
             populate: { path: "locality", select: "name" }
         },
+        {
+            path: "project",
+            select: "name developer slug locality",
+            populate: { path: "locality", select: "name" }
+        },
         { path: "city", select: "name" },
         { path: "keyman", select: "name phoneNo" }
     ];
@@ -108,7 +134,7 @@ export const getAllEnquiries = asyncHandler(async (req, res) => {
         enquiries = enquiries.filter((e) => {
             const customerName = e.customer?.name || "";
             const customerPhone = e.customer?.phone || "";
-            const propTitle = e.property?.title || "";
+            const propTitle = e.property?.title || e.project?.name || "";
             return regex.test(customerName) || regex.test(customerPhone) || regex.test(propTitle);
         });
     }
@@ -162,6 +188,11 @@ export const updateEnquiryStatus = asyncHandler(async (req, res) => {
         { 
             path: "property", 
             select: "title price listingType propertyType locality",
+            populate: { path: "locality", select: "name" }
+        },
+        {
+            path: "project",
+            select: "name developer slug locality",
             populate: { path: "locality", select: "name" }
         },
         { path: "city", select: "name" },
